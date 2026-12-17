@@ -78,8 +78,8 @@ namespace Trumpf.Coparoo.Waiting
             bool wasInGoodState = false;
             lastException = null; // Reset exception tracking
 
-            // Main waiting loop
-            while (isInfiniteNegativeTimeout || negativeStopwatch.Elapsed < effectiveNegativeTimeout)
+            // Main waiting loop; like ConditionDialogWaiter, the negative timeout only elapses while the condition is false
+            while (isInfiniteNegativeTimeout || wasInGoodState || negativeStopwatch.Elapsed < effectiveNegativeTimeout)
             {
                 try
                 {
@@ -105,7 +105,8 @@ namespace Trumpf.Coparoo.Waiting
                         // Condition is true
                         if (!wasInGoodState)
                         {
-                            // Transition from bad to good state - start positive timeout
+                            // Transition from bad to good state - pause negative timeout, start positive timeout
+                            negativeStopwatch.Stop();
                             positiveStopwatch = Stopwatch.StartNew();
                             wasInGoodState = true;
                         }
@@ -119,15 +120,18 @@ namespace Trumpf.Coparoo.Waiting
                         }
 
                         // Continue polling during positive timeout
+                        Thread.Sleep(GetDelay(effectivePollingPeriod, effectivePositiveTimeout, positiveStopwatch.Elapsed));
+                        continue;
                     }
                     else
                     {
                         // Condition is false
                         if (wasInGoodState)
                         {
-                            // Transition from good to bad state - reset positive timeout
+                            // Transition from good to bad state - reset positive timeout, resume negative timeout
                             positiveStopwatch = null;
                             wasInGoodState = false;
+                            negativeStopwatch.Start();
                         }
 
                         // For infinite timeout with false condition after first evaluation, throw
@@ -137,11 +141,8 @@ namespace Trumpf.Coparoo.Waiting
                         }
                     }
 
-                    // Condition not met yet (or still in positive timeout), sleep and retry if we have time left
-                    if (negativeStopwatch.Elapsed + effectivePollingPeriod < effectiveNegativeTimeout)
-                    {
-                        Thread.Sleep(effectivePollingPeriod);
-                    }
+                    // Condition not met yet, sleep at most until the negative timeout and retry
+                    Thread.Sleep(GetDelay(effectivePollingPeriod, effectiveNegativeTimeout, negativeStopwatch.Elapsed));
                 }
                 catch (WaitForTimeoutException)
                 {
@@ -155,9 +156,10 @@ namespace Trumpf.Coparoo.Waiting
                     
                     if (wasInGoodState)
                     {
-                        // Transition from good to bad state - reset positive timeout
+                        // Transition from good to bad state - reset positive timeout, resume negative timeout
                         positiveStopwatch = null;
                         wasInGoodState = false;
+                        negativeStopwatch.Start();
                     }
 
                     if (isInfiniteNegativeTimeout)
@@ -166,10 +168,7 @@ namespace Trumpf.Coparoo.Waiting
                         throw;
                     }
 
-                    if (negativeStopwatch.Elapsed + effectivePollingPeriod < effectiveNegativeTimeout)
-                    {
-                        Thread.Sleep(effectivePollingPeriod);
-                    }
+                    Thread.Sleep(GetDelay(effectivePollingPeriod, effectiveNegativeTimeout, negativeStopwatch.Elapsed));
                 }
             }
 
@@ -225,8 +224,8 @@ namespace Trumpf.Coparoo.Waiting
             bool wasInGoodState = false;
             lastException = null; // Reset exception tracking
 
-            // Main waiting loop
-            while (isInfiniteNegativeTimeout || negativeStopwatch.Elapsed < effectiveNegativeTimeout)
+            // Main waiting loop; like ConditionDialogWaiter, the negative timeout only elapses while the condition is false
+            while (isInfiniteNegativeTimeout || wasInGoodState || negativeStopwatch.Elapsed < effectiveNegativeTimeout)
             {
                 try
                 {
@@ -252,7 +251,8 @@ namespace Trumpf.Coparoo.Waiting
                         // Condition is true
                         if (!wasInGoodState)
                         {
-                            // Transition from bad to good state - start positive timeout
+                            // Transition from bad to good state - pause negative timeout, start positive timeout
+                            negativeStopwatch.Stop();
                             positiveStopwatch = Stopwatch.StartNew();
                             wasInGoodState = true;
                         }
@@ -266,15 +266,18 @@ namespace Trumpf.Coparoo.Waiting
                         }
 
                         // Continue polling during positive timeout
+                        await Task.Delay(GetDelay(effectivePollingPeriod, effectivePositiveTimeout, positiveStopwatch.Elapsed)).ConfigureAwait(false);
+                        continue;
                     }
                     else
                     {
                         // Condition is false
                         if (wasInGoodState)
                         {
-                            // Transition from good to bad state - reset positive timeout
+                            // Transition from good to bad state - reset positive timeout, resume negative timeout
                             positiveStopwatch = null;
                             wasInGoodState = false;
+                            negativeStopwatch.Start();
                         }
 
                         // For infinite timeout with false condition after first evaluation, throw
@@ -284,11 +287,8 @@ namespace Trumpf.Coparoo.Waiting
                         }
                     }
 
-                    // Condition not met yet (or still in positive timeout), sleep and retry if we have time left
-                    if (negativeStopwatch.Elapsed + effectivePollingPeriod < effectiveNegativeTimeout)
-                    {
-                        await Task.Delay(effectivePollingPeriod).ConfigureAwait(false);
-                    }
+                    // Condition not met yet, sleep at most until the negative timeout and retry
+                    await Task.Delay(GetDelay(effectivePollingPeriod, effectiveNegativeTimeout, negativeStopwatch.Elapsed)).ConfigureAwait(false);
                 }
                 catch (WaitForTimeoutException)
                 {
@@ -302,9 +302,10 @@ namespace Trumpf.Coparoo.Waiting
                     
                     if (wasInGoodState)
                     {
-                        // Transition from good to bad state - reset positive timeout
+                        // Transition from good to bad state - reset positive timeout, resume negative timeout
                         positiveStopwatch = null;
                         wasInGoodState = false;
+                        negativeStopwatch.Start();
                     }
 
                     if (isInfiniteNegativeTimeout)
@@ -313,10 +314,7 @@ namespace Trumpf.Coparoo.Waiting
                         throw;
                     }
 
-                    if (negativeStopwatch.Elapsed + effectivePollingPeriod < effectiveNegativeTimeout)
-                    {
-                        await Task.Delay(effectivePollingPeriod).ConfigureAwait(false);
-                    }
+                    await Task.Delay(GetDelay(effectivePollingPeriod, effectiveNegativeTimeout, negativeStopwatch.Elapsed)).ConfigureAwait(false);
                 }
             }
 
@@ -328,6 +326,17 @@ namespace Trumpf.Coparoo.Waiting
                 throw ex;
             }
             throw new WaitForTimeoutException(expectationText, effectiveNegativeTimeout);
+        }
+
+        private static TimeSpan GetDelay(TimeSpan pollingPeriod, TimeSpan timeout, TimeSpan elapsed)
+        {
+            TimeSpan remaining = timeout - elapsed;
+            if (remaining < TimeSpan.Zero)
+            {
+                return TimeSpan.Zero;
+            }
+
+            return remaining < pollingPeriod ? remaining : pollingPeriod;
         }
     }
 }
