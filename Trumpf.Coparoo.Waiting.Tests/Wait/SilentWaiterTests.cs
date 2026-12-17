@@ -225,5 +225,73 @@ namespace Trumpf.Coparoo.Waiting.Tests.Wait
 
             // Should succeed after recovering from exception
             evaluationCount.Should().BeGreaterThan(5);
-        }    }
+        }
+
+        /// <summary>
+        /// Test that the positive timeout does not consume the negative timeout, as in ConditionDialogWaiter
+        /// </summary>
+        [Test]
+        public void IfPositiveTimeoutEqualsNegativeTimeout_AndConditionIsTrue_ThenNoExceptionIsThrown()
+            => waiter.WaitFor(() => true, "Equal timeouts", TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(100));
+
+        /// <summary>
+        /// Test that a positive timeout longer than the negative timeout is waited for completely
+        /// </summary>
+        [Test]
+        public void IfPositiveTimeoutExceedsNegativeTimeout_AndConditionIsTrue_ThenPositiveTimeoutIsWaited()
+        {
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+
+            waiter.WaitFor(() => true, "Positive exceeds negative", TimeSpan.FromMilliseconds(200), TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(100));
+
+            stopwatch.Elapsed.Should().BeGreaterThanOrEqualTo(TimeSpan.FromSeconds(1));
+        }
+
+        /// <summary>
+        /// Test that only the time until the condition becomes true counts against the negative timeout
+        /// </summary>
+        [Test]
+        public void IfConditionBecomesTrueBeforeNegativeTimeout_ThenPositiveTimeoutMayExceedIt()
+        {
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+
+            waiter.WaitFor(() => stopwatch.ElapsedMilliseconds >= 400, "Late true", TimeSpan.FromMilliseconds(800), TimeSpan.FromMilliseconds(800), TimeSpan.FromMilliseconds(50));
+
+            stopwatch.Elapsed.Should().BeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(1200));
+        }
+
+        /// <summary>
+        /// Test that time spent in the positive phase is not added to the negative timeout after a flip to false
+        /// </summary>
+        [Test]
+        public void IfConditionFlipsToFalseAfterPositivePhase_ThenOnlyFalseTimeCountsAgainstNegativeTimeout()
+        {
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+
+            // true for 600 ms, then false for 300 ms, then true; 300 ms false time stays below the 500 ms negative timeout
+            waiter.WaitFor(
+                () => stopwatch.ElapsedMilliseconds < 600 || stopwatch.ElapsedMilliseconds >= 900,
+                "Flip after positive phase",
+                TimeSpan.FromMilliseconds(500),
+                TimeSpan.FromSeconds(1),
+                TimeSpan.FromMilliseconds(50));
+
+            stopwatch.Elapsed.Should().BeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(1900));
+        }
+
+        /// <summary>
+        /// Test that the async variant does not consume the negative timeout during the positive phase
+        /// </summary>
+        [Test]
+        public async System.Threading.Tasks.Task IfPositiveTimeoutEqualsNegativeTimeout_AndAsyncConditionIsTrue_ThenNoExceptionIsThrown()
+            => await new SilentWaiter().GenericWaitForAsync(
+                () => System.Threading.Tasks.Task.FromResult(true),
+                b => b,
+                "Equal timeouts async",
+                TimeSpan.FromMilliseconds(500),
+                TimeSpan.FromMilliseconds(500),
+                TimeSpan.FromMilliseconds(100),
+                false,
+                null);
+    }
 }
